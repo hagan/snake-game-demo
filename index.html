@@ -21,7 +21,7 @@
     <div>Best: <span id="best">0</span></div>
   </div>
   <canvas id="game" width="400" height="400"></canvas>
-  <div id="help">Arrows / WASD: steer &middot; Space: pause &middot; Enter: restart</div>
+  <div id="help">Arrows / WASD: steer &middot; Space: pause &middot; Enter: restart after game over</div>
 
 <script>
 (function () {
@@ -36,7 +36,7 @@
   var STORAGE_KEY = 'snake-best-score';
   var TICK_MS = 120;
 
-  var snake, dir, nextDir, food, score, best, paused, gameOver, timer;
+  var snake, dir, dirQueue, food, score, best, paused, gameOver, won, timer;
 
   function loadBest() {
     try { return parseInt(localStorage.getItem(STORAGE_KEY), 10) || 0; }
@@ -59,11 +59,11 @@
   function reset() {
     snake = [{ x: 10, y: 10 }, { x: 9, y: 10 }, { x: 8, y: 10 }];
     dir = { x: 1, y: 0 };
-    nextDir = dir;
+    dirQueue = [];
     score = 0;
     paused = false;
     gameOver = false;
-    best = loadBest();
+    won = false;
     placeFood();
     updateScores();
     clearInterval(timer);
@@ -78,7 +78,7 @@
 
   function step() {
     if (paused || gameOver) return;
-    dir = nextDir;
+    if (dirQueue.length) dir = dirQueue.shift();
     var head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
 
     if (head.x < 0 || head.y < 0 || head.x >= COLS || head.y >= ROWS) return end();
@@ -94,6 +94,7 @@
       if (score > best) { best = score; saveBest(); }
       placeFood();
       updateScores();
+      if (!food) { won = true; return end(); }
     } else {
       snake.pop();
     }
@@ -125,7 +126,8 @@
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (food) cell(food.x, food.y, '#e5484d');
     snake.forEach(function (s, i) { cell(s.x, s.y, i === 0 ? '#9be564' : '#4caf50'); });
-    if (gameOver) overlay('Game over', 'Press Enter to restart');
+    if (won) overlay('You win!', 'Press Enter to play again');
+    else if (gameOver) overlay('Game over', 'Press Enter to restart');
     else if (paused) overlay('Paused', 'Press Space to resume');
   }
 
@@ -137,7 +139,11 @@
   };
 
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') { e.preventDefault(); reset(); return; }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (gameOver && !e.repeat) reset();
+      return;
+    }
     if (e.key === ' ' || e.code === 'Space') {
       e.preventDefault();
       if (!gameOver) { paused = !paused; draw(); }
@@ -147,12 +153,22 @@
     if (v) {
       e.preventDefault();
       if (paused || gameOver) return;
-      // Disallow reversing straight into the snake's own neck.
-      if (v[0] === -dir.x && v[1] === -dir.y) return;
-      nextDir = { x: v[0], y: v[1] };
+      // Validate against the last queued direction so quick successive turns are kept,
+      // and disallow reversing straight into the snake's own neck.
+      var last = dirQueue.length ? dirQueue[dirQueue.length - 1] : dir;
+      if (v[0] === -last.x && v[1] === -last.y) return;
+      if (v[0] === last.x && v[1] === last.y) return;
+      if (dirQueue.length < 3) dirQueue.push({ x: v[0], y: v[1] });
     }
   });
 
+  function autoPause() {
+    if (!gameOver && !paused) { paused = true; draw(); }
+  }
+  window.addEventListener('blur', autoPause);
+  document.addEventListener('visibilitychange', function () { if (document.hidden) autoPause(); });
+
+  best = loadBest();
   reset();
 })();
 </script>
